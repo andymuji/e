@@ -1,6 +1,6 @@
 # Pico base controller
 
-The program on the Raspberry Pi Pico H that turns the four mecanum wheels.
+The program on the Raspberry Pi Pico (H or 2 W) that turns the four mecanum wheels.
 The Pi tells it how fast each wheel should turn, about 20 times a second, and
 it reports back how far each wheel has turned. It is the last link in the
 chain every motion command follows:
@@ -50,7 +50,7 @@ The pin table at the top of `main.py` is the reference; this is a summary.
 | GP12, GP13 | front-right encoder A, B |
 | GP14, GP15 | rear-left encoder A, B |
 | GP16, GP17 | rear-right encoder A, B |
-| GP22 | R_EN **and** L_EN of all four boards, plus a 10 kOhm resistor to GND |
+| GP22 | R_EN **and** L_EN of all four boards, plus a 4.7 kOhm resistor to GND |
 | GP21 | service-mode jumper (to GND only when updating files) |
 | 3V3 (OUT), pin 36 | VCC of all four boards |
 | GND | GND of all four boards, the encoders, and the battery negative |
@@ -69,9 +69,9 @@ Three things that will damage parts if missed:
 
 ## Putting it on the Pico
 
-1. Install MicroPython for the Pico: hold BOOTSEL, plug the Pico in, and copy
-   the Raspberry Pi Pico `.uf2` from micropython.org onto the drive that
-   appears.
+1. Install MicroPython: hold BOOTSEL, plug the Pico in, and copy the `.uf2`
+   from micropython.org onto the drive that appears. It must match the board:
+   a Pico 2 W needs the **Pico 2 W** build, a Pico H the **Pico** build.
 2. Copy `base_logic.py` and `main.py` onto the Pico, with Thonny or with
    `mpremote cp base_logic.py main.py :`.
 3. Unplug and replug. The on-board LED stays dark: motors off, waiting.
@@ -93,6 +93,60 @@ from the keyboard. For each wheel in turn:
 2. Watch `/odom` in Foxglove, or `ros2 topic echo /odom`. Driving forward
    should make `x` grow. If one wheel counts the wrong way, set its
    `encoder_rev` to `True`.
+
+## Spin the wheels from a menu
+
+With the chassis raised and the Pico plugged in, run this from the repository
+root (`pip install pyserial` first if you are on a Mac):
+
+    PYTHONPATH=robot/ros2_ws/src/robot_base python3 -m robot_base.wheel_test
+
+Pick a wheel (or 5 for all four), pick forward or backward, and press Enter
+to stop. It starts at 20% power (`--power 40` starts higher). While it spins,
+type `+` or `-` and Enter to go 10% faster or slower, or a number such as
+`35` to set it; anything else stops. This goes straight
+to the Pico and skips the safety gate, so it is for wheels in the air only.
+
+## Try every move from a web page
+
+A page for holding down forward, backward, sideways, diagonal and turning
+moves, with a picture of how each wheel should be turning. From the
+repository root, on the computer the Pico is plugged into:
+
+    PYTHONPATH=robot/ros2_ws/src/robot_base python3 -m robot_base.wheel_test_site
+
+then open <http://localhost:8090>. Add `--practice` to try the page with no
+Pico at all; nothing moves. It needs pyserial, the same as the menu above
+(`sudo apt install python3-serial` on the Pi).
+
+If the Pico is plugged into the Pi, connect from the Mac with this instead of
+plain ssh, then open the same address on the Mac:
+
+    ssh -L 8090:127.0.0.1:8090 <user>@<pi>
+
+Before connecting the battery:
+
+1. The inline fuse is in its holder.
+2. The chassis is raised and no wheel can touch anything, including a cable.
+3. A second person has a hand on the battery connection. The page's STOP is
+   software, and pulling that connection is the only real stop until the
+   emergency stop is wired.
+
+Then:
+
+1. Hold **Forward** at 20%. All four wheels must turn the way that would drive
+   the robot forward. Fix any that do not (`motor_rev` in the pin table) before
+   trying anything else, or every other move will look wrong too.
+2. Try each move and compare the wheels with the picture. Raise the power only
+   if a wheel does not turn.
+3. Check the stop: hold a move and close the tab. The wheels stop within about
+   a third of a second.
+
+The wheels only turn while a button is held. The power stops at 50% because
+four motors at once can trip the battery, which gives 10 A steadily and
+15 A for 10 seconds at most. This shows each wheel
+turns the right way; it does not show the robot really slides sideways, which
+takes a floor test. It skips the safety gate, so wheels in the air only.
 
 ## Numbers still to measure
 
