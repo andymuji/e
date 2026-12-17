@@ -13,6 +13,7 @@ from robot_base.wheel_test_site import (
     MOVES,
     PAGE,
     PAGE_HEADER,
+    WHEEL_MOVES,
     HeldLink,
     make_handler,
     move_command,
@@ -53,8 +54,25 @@ class MoveTests(unittest.TestCase):
         for move, commands in expected.items():
             self.assertEqual(move_command(move, 20), commands, move)
 
+    def test_a_single_wheel_turns_alone(self) -> None:
+        expected = {
+            "front-left-forward": (200, 0, 0, 0),
+            "front-left-backward": (-200, 0, 0, 0),
+            "front-right-forward": (0, 200, 0, 0),
+            "front-right-backward": (0, -200, 0, 0),
+            "rear-left-forward": (0, 0, 200, 0),
+            "rear-left-backward": (0, 0, -200, 0),
+            "rear-right-forward": (0, 0, 0, 200),
+            "rear-right-backward": (0, 0, 0, -200),
+        }
+        self.assertEqual(set(expected), set(WHEEL_MOVES))
+        for move, commands in expected.items():
+            self.assertEqual(move_command(move, 20), commands, move)
+
     def test_the_page_offers_only_real_moves_and_all_of_them(self) -> None:
-        self.assertEqual(set(re.findall(r'data-move="([^"]+)"', PAGE)), set(MOVES))
+        self.assertEqual(
+            set(re.findall(r'data-move="([^"]+)"', PAGE)), set(MOVES) | set(WHEEL_MOVES)
+        )
 
 
 class HeldLinkTests(unittest.TestCase):
@@ -120,6 +138,10 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.link.current(), STOPPED)
         self.assertEqual(json.loads(body)["commands"], list(STOPPED))
+
+    def test_a_single_wheel_request_is_accepted(self) -> None:
+        self.assertEqual(self.drive({"move": "rear-left-forward", "power": 20}), 200)
+        self.assertEqual(self.link.current(), (0, 0, 200, 0))
 
     def test_another_site_cannot_start_the_wheels(self) -> None:
         self.assertEqual(self.drive(**{PAGE_HEADER: None}), 403)

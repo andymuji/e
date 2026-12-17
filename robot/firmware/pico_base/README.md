@@ -34,6 +34,7 @@ with the chassis raised so no wheel touches anything.
 |---|---|
 | `main.py` | Runs at power-up. The **pin table** is at the top - the only place pin numbers appear. Touches the hardware and nothing else. |
 | `base_logic.py` | Every rule: the message format, the 0.25 s timeout, speed to motor-power conversion, encoder counting. Tested on a PC. |
+| `wifi_logic.py` | Which Wi-Fi messages count as commands. Only loaded for the wireless wheel test. |
 | `tests/` | Those tests. `.claude/skills/run-checks/check.sh` runs them. |
 
 ## Wiring
@@ -142,11 +143,29 @@ Then:
 3. Check the stop: hold a move and close the tab. The wheels stop within about
    a third of a second.
 
-The wheels only turn while a button is held. The power stops at 50% because
+The wheels only turn while a button is held. The power goes to 100%, but raise it slowly:
 four motors at once can trip the battery, which gives 10 A steadily and
 15 A for 10 seconds at most. This shows each wheel
 turns the right way; it does not show the robot really slides sideways, which
 takes a floor test. It skips the safety gate, so wheels in the air only.
+
+## The same page with no cable (Pico 2 W)
+
+The Pico makes its own Wi-Fi and the Mac's page drives it through that.
+Still wheels in the air only: it skips the safety gate too. With the motor
+battery disconnected, load it once over USB, from the repository root:
+
+    ~/pico-kit/venv/bin/python robot/scripts/pico.py load-wifi
+
+It prints the Wi-Fi name and password, which stay the same from then on. Then
+power the Pico from a USB power bank, join that Wi-Fi on the Mac, and run:
+
+    PYTHONPATH=robot/ros2_ws/src/robot_base ~/pico-kit/venv/bin/python -m robot_base.wheel_test_site --wifi
+
+The battery steps above apply unchanged. If the signal drops, the wheels stop
+within 0.25 s of the last command and can stutter; that is the timeout working. In this mode
+the Pico ignores commands over USB, so run `pico.py load` before using the
+cable page or the Pi again.
 
 ## Numbers still to measure
 

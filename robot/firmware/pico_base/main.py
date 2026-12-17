@@ -37,6 +37,12 @@ WIRING NOTES
   - Nothing else may drive the BTS7960 inputs. See AGENTS.md: no other
     node, board or remote connects to the motor controller.
 
+WI-FI BENCH MODE. If wifi_config.py is on the Pico (robot/scripts/pico.py
+load-wifi puts it there), the Pico makes its own Wi-Fi and takes commands from
+there INSTEAD of USB, by the rules in wifi_logic.py. Everything under FAIL
+CLOSED still holds. It skips robot_safety, so it is for wheels in the air only;
+the Pi's driver cannot drive a Pico in this mode.
+
 SERVICE MODE. Once the hardware watchdog is started it cannot be stopped,
 and it resets the Pico whenever this program is interrupted - which is what
 it is for, but it also means Thonny or mpremote cannot copy new files over a
@@ -197,7 +203,72 @@ def reset_cause():
     return f"other-{cause}"
 
 
+class Radio:
+    """The Pico's own Wi-Fi, and the one Mac it answers."""
+
+    def __init__(self, config):
+        import binascii
+        import network
+        import os
+        import socket
+
+        import wifi_logic
+
+        access_point = network.WLAN(network.AP_IF)
+        access_point.config(ssid=config.SSID, password=config.PASSWORD)
+        access_point.active(True)
+        start = time.ticks_ms()
+        while not access_point.active():
+            if base_logic.ticks_diff(time.ticks_ms(), start) > 15000:
+                raise RuntimeError("Wi-Fi did not start")
+            time.sleep_ms(50)
+        # Power saving would add silences long enough to stop the wheels.
+        access_point.config(pm=network.WLAN.PM_NONE)
+        self.size = wifi_logic.DATAGRAM_MAX + 1  # One over, so too long shows.
+        self.guard = wifi_logic.WifiGuard(
+            binascii.unhexlify(config.KEY), binascii.hexlify(os.urandom(8)).decode()
+        )
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(socket.getaddrinfo("0.0.0.0", wifi_logic.PORT)[0][-1])
+        self.socket.setblocking(False)
+        self.peer = None
+
+    def commands(self):
+        """Command lines that have arrived, a bounded number per pass."""
+        lines = []
+        for _ in range(16):
+            try:
+                data, sender = self.socket.recvfrom(self.size)
+            except OSError:  # Nothing waiting.
+                break
+            kind, line = self.guard.receive(data, time.ticks_ms())
+            if kind is not None:
+                self.peer = sender
+            if kind == "command":
+                lines.append(line)
+        return lines
+
+    def send(self, line):
+        if self.peer is None:
+            return
+        try:
+            self.socket.sendto(self.guard.wrap(line), self.peer)
+        except OSError:
+            pass  # The Mac has gone; the command timeout stops the wheels.
+
+
+def start_radio():
+    try:
+        import wifi_config
+    except ImportError:
+        return None
+    return Radio(wifi_config)
+
+
 def run():
+    # Before the hardware watchdog: starting Wi-Fi takes longer than it allows.
+    # The motors are off until the loop below runs.
+    radio = start_radio()
     watchdog = machine.WDT(timeout=WATCHDOG_MS)
     logic = base_logic.BaseLogic()
     lines = base_logic.LineAssembler()
@@ -209,20 +280,30 @@ def run():
     send(base_logic.format_boot(reset_cause()))
     next_report = time.ticks_ms()
 
+    def take(line):
+        refused = logic.on_line(line, time.ticks_ms())
+        if refused is not None:
+            apply(False, logic.STOPPED)
+            error = base_logic.format_error(refused)
+            send(error)
+            if radio:
+                radio.send(error)
+
     while True:
         watchdog.feed()
 
+        if radio:
+            for line in radio.commands():
+                take(line)
+
         # Read what has arrived, but a bounded amount per pass, so a flood
         # of input cannot starve the watchdog or the timeout check below.
-        for _ in range(128):
+        # In Wi-Fi mode USB is not a source of commands: one at a time.
+        for _ in range(0 if radio else 128):
             if not poll.poll(0):
                 break
-            now = time.ticks_ms()
             for line in lines.feed(sys.stdin.buffer.read(1)):
-                refused = logic.on_line(line, now)
-                if refused is not None:
-                    apply(False, logic.STOPPED)
-                    send(base_logic.format_error(refused))
+                take(line)
 
         enabled, commands = logic.outputs(time.ticks_ms())
         apply(enabled, commands)
@@ -232,7 +313,10 @@ def run():
             next_report = time.ticks_add(next_report, base_logic.REPORT_PERIOD_MS)
             if base_logic.ticks_diff(now, next_report) > 0:
                 next_report = now  # Fell behind; do not burst to catch up.
-            send(base_logic.format_report(now, enabled, totals.absorb(take_counts())))
+            report = base_logic.format_report(now, enabled, totals.absorb(take_counts()))
+            send(report)
+            if radio:
+                radio.send(report)
 
 
 def main():

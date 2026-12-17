@@ -4,6 +4,7 @@ From the repository root, on whichever computer the Pico is plugged into:
 
     PYTHONPATH=robot/ros2_ws/src/robot_base python3 -m robot_base.wheel_test_site
     ... -m robot_base.wheel_test_site --practice     # no Pico, nothing moves
+    ... -m robot_base.wheel_test_site --wifi         # over the Pico's own Wi-Fi
 
 then open http://localhost:8090. If the Pico is on the Pi, reach the page from
 another computer through ssh rather than opening it to the network:
@@ -13,6 +14,11 @@ another computer through ssh rather than opening it to the network:
 BENCH TEST ONLY, wheels in the air. Like wheel_test.py this talks straight to
 the Pico and does NOT go through robot_safety: the owner's deliberate
 exception, recorded in AGENTS.md. Do not start it alongside base_node.
+
+--wifi needs the Pico loaded with `robot/scripts/pico.py load-wifi` and this
+computer joined to its Wi-Fi. Only the link to the Pico is wireless: the page
+itself stays on this computer. Approved by the owner on 2026-12-16, wheels in
+the air only.
 
 There is no login, so it listens on this computer only, answers only to
 "localhost", and takes a command only from its own page. Do not widen any of
@@ -33,14 +39,23 @@ import time
 from urllib.parse import urlsplit
 
 from robot_base.kinematics import MecanumGeometry, wheel_commands
-from robot_base.wheel_test import STOPPED, Link, find_port, open_pico
+from robot_base.wheel_test import (
+    STOPPED,
+    WHEELS,
+    Link,
+    find_port,
+    open_pico,
+    wheel_command,
+)
+from robot_base.wifi_port import SETTINGS, WifiPort
 
 PAGE_PORT = 8090
 HOLD_TIMEOUT = 0.3  # The page renews a move every 0.1 s: three chances.
 # Four motors at once draw far more than one, and the battery gives only 10 A
 # steadily, 15 A for 10 seconds.
-# This is a guess, not a measurement; raise it only once the current is known.
-MAX_POWER = 50
+# The owner raised this from 50 to 100 on 2026-12-10 with the current still
+# unmeasured: if the battery cuts out or the fuse blows, come back down.
+MAX_POWER = 100
 LOCAL_NAMES = ("localhost", "127.0.0.1")
 PAGE_HEADER = "X-Wheel-Test"  # Another site's page cannot add this without our OK.
 MAX_BODY = 1024
@@ -58,12 +73,21 @@ MOVES = {
     "turn-left": (0, 0, 1),
     "turn-right": (0, 0, -1),
 }
+# One wheel on its own, as "rear-left-forward": which wheel, and which way.
+WHEEL_MOVES = {
+    f"{name.replace(' ', '-')}-{way}": (index, direction)
+    for index, name in enumerate(WHEELS)
+    for way, direction in (("forward", 1), ("backward", -1))
+}
 # Only the pattern matters here, so any geometry will do: not the measured one.
 _UNIT_BASE = MecanumGeometry(1.0, 0.5, 0.5)
 
 
 def move_command(move: str, power: int) -> tuple[int, ...]:
     """The four wheel commands for `move`, the busiest wheel at `power` percent."""
+    if move in WHEEL_MOVES:
+        wheel, direction = WHEEL_MOVES[move]
+        return wheel_command(wheel, direction, power)
     speeds = _UNIT_BASE.inverse(*MOVES[move])
     return wheel_commands(speeds, max(map(abs, speeds)) * 100 / power)
 
@@ -90,6 +114,12 @@ class HeldLink(Link):
             return STOPPED
         return commands
 
+    def connected(self) -> bool:
+        """Wi-Fi comes back by itself; a lost cable ends the Link for good."""
+        if isinstance(self.port, WifiPort) and not self.port.alive():
+            return False
+        return not self.done.is_set()
+
     def report(self, message: str) -> None:
         super().report(message)
         self.message = f"{time.strftime('%H:%M:%S')} {message}"
@@ -114,7 +144,7 @@ def parse_drive(body: bytes) -> tuple[int, ...]:
     if not isinstance(request, dict):
         raise ValueError("expected an object")
     move, power = request.get("move"), request.get("power")
-    if not isinstance(move, str) or move not in MOVES:
+    if not isinstance(move, str) or move not in MOVES | WHEEL_MOVES:
         raise ValueError("unknown move")
     if type(power) is not int or not 1 <= power <= MAX_POWER:
         raise ValueError(f"power must be a whole number from 1 to {MAX_POWER}")
@@ -175,7 +205,8 @@ def make_handler(link: HeldLink, practice: bool):
             self._send_json(
                 200,
                 {
-                    "connected": not link.done.is_set(),
+                    "connected": link.connected(),
+                    "wifi": isinstance(link.port, WifiPort),
                     "practice": practice,
                     "commands": link.current(),
                     "message": link.message,
@@ -205,9 +236,19 @@ def main() -> None:
     parser.add_argument(
         "--practice", action="store_true", help="no Pico: try the page, nothing moves"
     )
+    parser.add_argument(
+        "--wifi", action="store_true", help="reach the Pico over its own Wi-Fi"
+    )
     args = parser.parse_args()
+    if args.wifi and (args.practice or args.port):
+        parser.error("--wifi goes on its own")
 
-    port = FakePico() if args.practice else open_pico(args.port or find_port())
+    if args.practice:
+        port = FakePico()
+    elif args.wifi:
+        port = WifiPort.from_settings(SETTINGS)
+    else:
+        port = open_pico(args.port or find_port())
     link = HeldLink(port)
     server = ThreadingHTTPServer(
         ("127.0.0.1", PAGE_PORT), make_handler(link, args.practice)
@@ -261,6 +302,7 @@ PAGE = """<!DOCTYPE html>
            text-align: center; }
   .wheel { padding: 6px 2px; background: #fff; border-radius: 8px; font-size: .8rem; }
   .wheel b { display: block; min-height: 1.3em; font-size: 1.6rem; line-height: 1.3; }
+  .wheel button { width: 84px; height: 44px; margin-top: 4px; }
   .front { margin: 0 0 6px; font-size: .85rem; text-align: center; }
   label.power { display: block; margin-top: 16px; }
   input[type=range] { width: 100%; max-width: 300px; display: block; }
@@ -297,12 +339,20 @@ and STOP here is not an emergency stop. Keep a hand on the battery connection.</
     </label>
   </div>
   <div>
-    <p class="front">↑ Front of the robot · how each wheel should turn</p>
+    <p class="front">↑ Front of the robot · hold a wheel's button to turn it alone</p>
     <div class="robot" id="robot">
-      <div class="wheel"><b></b>Front left</div>
-      <div class="wheel"><b></b>Front right</div>
-      <div class="wheel"><b></b>Rear left</div>
-      <div class="wheel"><b></b>Rear right</div>
+      <div class="wheel"><b></b>Front left
+        <button data-move="front-left-forward" aria-label="Front left wheel forward">▲ Fwd</button>
+        <button data-move="front-left-backward" aria-label="Front left wheel back">▼ Back</button></div>
+      <div class="wheel"><b></b>Front right
+        <button data-move="front-right-forward" aria-label="Front right wheel forward">▲ Fwd</button>
+        <button data-move="front-right-backward" aria-label="Front right wheel back">▼ Back</button></div>
+      <div class="wheel"><b></b>Rear left
+        <button data-move="rear-left-forward" aria-label="Rear left wheel forward">▲ Fwd</button>
+        <button data-move="rear-left-backward" aria-label="Rear left wheel back">▼ Back</button></div>
+      <div class="wheel"><b></b>Rear right
+        <button data-move="rear-right-forward" aria-label="Rear right wheel forward">▲ Fwd</button>
+        <button data-move="rear-right-backward" aria-label="Rear right wheel back">▼ Back</button></div>
     </div>
     <p class="keys">Keyboard: arrow keys move, Q and E turn, Space stops.
     ▲ means the wheel turns as it would to drive forward.</p>
@@ -325,13 +375,17 @@ function setStatus(text, kind) {
 
 function render(state) {
   usable = state.connected;
-  if (!state.connected) {
+  if (!state.connected && state.wifi) {
+    setStatus("Can't hear the Pico. Wheels stop by themselves. Is it powered, and "
+              + "is this Mac on the robot's Wi-Fi?", "bad");
+  } else if (!state.connected) {
     setStatus("Lost the Pico. Wheels are stopped. Check the cable, then restart "
               + "the program.", "bad");
   } else if (state.practice) {
     setStatus("Practice mode: no Pico, nothing will move.", "");
   } else {
-    setStatus("Connected to the Pico.", "ok");
+    setStatus(state.wifi ? "Connected to the Pico over Wi-Fi."
+                         : "Connected to the Pico.", "ok");
   }
   document.getElementById("message").textContent =
     state.connected ? state.message : "";
