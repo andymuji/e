@@ -14,7 +14,12 @@ setup(
     zip_safe=True,
     maintainer="andymuji",
     maintainer_email="andymuji@users.noreply.github.com",
-    description="Grid planning primitives for robot navigation.",
+    description="Grid planning primitives and frontier exploration for robot navigation.",
     license="Apache-2.0",
     tests_require=["pytest"],
+    entry_points={
+        "console_scripts": [
+            "frontier_explorer = robot_navigation.frontier_explorer:main",
+        ],
+    },
 )

@@ -651,6 +651,31 @@ fill it in as you go.
       `docs/runs/`.
 - [ ] **The proof of concept is done.**
 
+### Stage 7 — Explore by itself
+
+The robot maps a room with nobody steering: it drives to the edge of what it
+has seen until no edge is left. Needs every stage above, including **one goal
+reached with `navigation.launch.py` on the base map from Stage 6**: no robot
+has yet driven to a goal, and this stage must not be the first time.
+
+`base_explore.launch.py` starts the Stage 6 stack (lidar, Cartographer, gate,
+driver, recorder, Foxglove) plus Nav2, the Collision Monitor, and
+`frontier_explorer`, which only sends Nav2 goals. Exploring is capped at
+0.15 m/s. See the launch file for the one gate setting it changes and why.
+
+- [ ] **In the air first.** Start it with the chassis raised: the status line
+      in Foxglove (`exploration_status`) says it is heading somewhere, and the
+      wheels turn and stop as goals come and go.
+- [ ] Press the software stop. **Check:** the wheels stop, the status says
+      `finished: emergency stop latched`, and after resetting the stop the
+      wheels do **not** start again.
+- [ ] **On the floor**, with every Stage 6 rule: a small cleared room, a
+      closed door, the tether, the second person holding the button. Start
+      with `time_limit:=120.0`.
+- [ ] **Check:** it ends with `finished: map complete: no reachable frontier
+      left`, or at the time limit. Save the map; commit it and the report.
+
+
 ---
 
 ## Open questions

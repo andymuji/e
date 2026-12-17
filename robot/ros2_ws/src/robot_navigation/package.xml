@@ -2,11 +2,18 @@
 <package format="3">
   <name>robot_navigation</name>
   <version>0.1.0</version>
-  <description>Grid planning primitives for robot navigation.</description>
+  <description>Grid planning primitives and frontier exploration for robot navigation.</description>
   <maintainer email="andymuji@users.noreply.github.com">andymuji</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_python</buildtool_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>action_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
   <test_depend>ament_pytest</test_depend>
 
   <export>

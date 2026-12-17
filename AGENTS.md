@@ -100,8 +100,12 @@ watch-only Foxglove, recorded); it needs `ldlidar_ros2` built from source -
 see that file.
 With the wheeled base (Stage 3 on), `base_mapping.launch.py` adds the gate and
 the `robot_base` driver; drive it over ssh with `teleop_twist_keyboard`
-remapped to `cmd_vel_requested`, never `cmd_vel`. `robot/scripts/setup-pi.sh`
-sets the Pi up; clone the branch it is on, not `main`.
+remapped to `cmd_vel_requested`, never `cmd_vel`.
+`base_explore.launch.py` lets the base map a room by itself (Stage 7 of the
+POC plan): Nav2 under the gate as above, with `frontier_explorer` choosing
+goals. It sends goals only, and a software stop ends the run for good.
+`robot/scripts/setup-pi.sh` sets the Pi up; clone the branch it is on, not
+`main`.
 
 That map is generated from the world file, not driven: it has the same status
 as the placeholder URDF dimensions and for the same reason. **No robot has yet
